@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Consulta CEP • ViaCEP</title>
+  <style>
+    :root{
+      --bg:#0f1724; --card:#0b1220; --accent:#06b6d4; --muted:#94a3b8; --success:#10b981;
+      --danger:#ef4444; --glass: rgba(255,255,255,0.03);
+      font-family: Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+      background:linear-gradient(180deg,#071028 0%, #071021 100%), var(--bg); color:#e6eef6;
+      padding:24px;
+    }
+    .container{
+      width:100%; max-width:760px; background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);
+      border-radius:12px; padding:24px; box-shadow: 0 6px 30px rgba(2,6,23,0.6);
+      border: 1px solid rgba(255,255,255,0.03);
+    }
+    header{display:flex; gap:12px; align-items:center; margin-bottom:16px}
+    .logo{
+      width:56px; height:56px; border-radius:8px; display:grid; place-items:center; background:linear-gradient(135deg,var(--accent), #0284c7);
+      color:#042027; font-weight:700; font-size:22px;
+    }
+    h1{margin:0; font-size:20px}
+    p.lead{margin:4px 0 12px; color:var(--muted); font-size:14px}
+
+    form{display:grid; gap:12px; grid-template-columns: 1fr auto; align-items:center}
+    input[type="text"]{
+      padding:12px 14px; border-radius:8px; border:1px solid rgba(255,255,255,0.04);
+      background:var(--glass); color:inherit; outline:none; font-size:15px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.01);
+    }
+    input[type="text"]:focus{ box-shadow: 0 0 0 4px rgba(6,182,212,0.06); border-color:var(--accent); }
+    button{
+      padding:10px 16px; border-radius:8px; border:0; cursor:pointer; background:var(--accent); color:#022; font-weight:600;
+    }
+    .small{font-size:13px; color:var(--muted)}
+    .result{
+      margin-top:18px; padding:16px; border-radius:10px; background: rgba(255,255,255,0.02);
+      border:1px solid rgba(255,255,255,0.02);
+    }
+    .row{display:flex; gap:12px; flex-wrap:wrap}
+    .field{flex:1 1 45%; min-width:160px}
+    .label{font-size:12px; color:var(--muted)}
+    .value{margin-top:6px; color:#e6eef6; font-weight:600}
+    .error{color:var(--danger); margin-top:8px; font-weight:700}
+    footer{margin-top:18px; color:var(--muted); font-size:13px}
+    @media(max-width:560px){
+      form{grid-template-columns: 1fr}
+      .field{flex:1 1 100%}
+    }
+  </style>
+</head>
+<body>
+  <main class="container" role="main">
+    <header>
+      <div class="logo">CEP</div>
+      <div>
+        <h1>Consulta de CEP • ViaCEP</h1>
+        <p class="lead">Digite um CEP (somente números ou com traço) e consulte o endereço. Usa a API pública <strong>viacep.com.br</strong>.</p>
+      </div>
+    </header>
+
+    <form id="cepForm" autocomplete="off" onsubmit="return false">
+      <input id="cepInput" type="text" inputmode="numeric" pattern="[0-9\-]{8,9}" placeholder="Ex.: 01001-000 ou 01001000" aria-label="CEP">
+      <button id="btnSearch" type="submit">Buscar</button>
+      <div style="grid-column:1/-1" class="small">Dica: insira somente números ou no formato <code>00000-000</code>.</div>
+    </form>
+
+    <div id="message" aria-live="polite"></div>
+
+    <section id="result" class="result" hidden>
+      <div class="row">
+        <div class="field"><div class="label">CEP</div><div id="r_cep" class="value"></div></div>
+        <div class="field"><div class="label">Logradouro</div><div id="r_logradouro" class="value"></div></div>
+        <div class="field"><div class="label">Complemento</div><div id="r_complemento" class="value"></div></div>
+        <div class="field"><div class="label">Bairro</div><div id="r_bairro" class="value"></div></div>
+        <div class="field"><div class="label">Localidade</div><div id="r_localidade" class="value"></div></div>
+        <div class="field"><div class="label">UF</div><div id="r_uf" class="value"></div></div>
+        <div class="field"><div class="label">IBGE</div><div id="r_ibge" class="value"></div></div>
+        <div class="field"><div class="label">GIA</div><div id="r_gia" class="value"></div></div>
+      </div>
+      <footer>Fonte: <a href="https://viacep.com.br" target="_blank" rel="noopener" style="color:var(--accent)">ViaCEP</a>. Código aberto — adapte livremente.</footer>
+    </section>
+
+    <script>
+      // Funções utilitárias
+      const $ = id => document.getElementById(id);
+      const cepForm = $('cepForm');
+      const cepInput = $('cepInput');
+      const btnSearch = $('btnSearch');
+      const result = $('result');
+      const msg = $('message');
+
+      // Validação do CEP: remove não dígitos; verifica 8 dígitos
+      function sanitizeCep(input){
+        return input.replace(/\D/g,'');
+      }
+      function isValidCep(cep){
+        return /^[0-9]{8}$/.test(cep);
+      }
+
+      // Exibe mensagens temporárias
+      function showMessage(text, type='info'){
+        msg.innerHTML = `<div class="${type === 'error' ? 'error' : 'small'}">${text}</div>`;
+      }
+
+      // Preenche resultado
+      function fillResult(data){
+        $('r_cep').textContent = data.cep || '—';
+        $('r_logradouro').textContent = data.logradouro || '—';
+        $('r_complemento').textContent = data.complemento || '—';
+        $('r_bairro').textContent = data.bairro || '—';
+        $('r_localidade').textContent = data.localidade || '—';
+        $('r_uf').textContent = data.uf || '—';
+        $('r_ibge').textContent = data.ibge || '—';
+        $('r_gia').textContent = data.gia || '—';
+        result.hidden = false;
+      }
+
+      // Limpa resultado
+      function clearResult(){
+        result.hidden = true;
+        ['r_cep','r_logradouro','r_complemento','r_bairro','r_localidade','r_uf','r_ibge','r_gia'].forEach(id => $(id).textContent = '');
+      }
+
+      // Consulta ViaCEP (async/await)
+      async function consultCep(cep){
+        // ViaCEP aceita https://viacep.com.br/ws/{cep}/json/
+        const url = `https://viacep.com.br/ws/${cep}/json/`;
+        try {
+          showMessage('Buscando… Aguarde.');
+          btnSearch.disabled = true;
+          const res = await fetch(url, {cache: 'no-store'});
+          if(!res.ok) throw new Error('Erro na requisição: ' + res.status);
+          const data = await res.json();
+          if(data.erro){
+            clearResult();
+            showMessage('CEP não encontrado.', 'error');
+            return;
+          }
+          fillResult(data);
+          showMessage('Consulta realizada com sucesso.'); 
+        } catch (err) {
+          clearResult();
+          showMessage('Erro ao buscar CEP — verifique sua conexão ou tente outro CEP.', 'error');
+          console.error(err);
+        } finally {
+          btnSearch.disabled = false;
+        }
+      }
+
+      // Handler do formulário
+      cepForm.addEventListener('submit', (e) => {
+        // evitar recarregar
+        e.preventDefault();
+        const raw = cepInput.value || '';
+        const cep = sanitizeCep(raw);
+        if(!isValidCep(cep)){
+          clearResult();
+          showMessage('CEP inválido. Insira 8 números (ex.: 01001000).', 'error');
+          return;
+        }
+        consultCep(cep);
+      });
+
+      // Atalho: Enter no input dispara submit; preenche com exemplo ao focar duplo
+      cepInput.addEventListener('keydown', (e) => {
+        if(e.key === 'Enter') cepForm.dispatchEvent(new Event('submit'));
+      });
+
+      // Exemplos prontos (opcional): double-click para preencher
+      cepInput.addEventListener('dblclick', () => {
+        cepInput.value = '01001-000'; // Exemplo: Praça da Sé, SP
+        showMessage('Exemplo preenchido: 01001-000');
+      });
+
+      // Acessibilidade simples: foco no input ao abrir
+      window.addEventListener('load', () => cepInput.focus());
+    </script>
+  </main>
+</body>
+</html>
